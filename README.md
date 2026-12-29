@@ -1,5 +1,7 @@
 # QUORUM
 
+**[Try the live workshop demo](https://quorum-students.onrender.com/)** · No sign-in required. Add the 30th student and simulate confirmations.
+
 **Nobody has to go first.** A professor needs 30 students to run a workshop. Students want certificates. The society will issue them if a professor teaches. QUORUM checks whether everyone’s conditions could hold together, then collects a separate yes from each eligible participant.
 
 ## Run locally
@@ -25,7 +27,7 @@ Open [localhost](http://127.0.0.1:3000). The workshop demo and simulations run e
 1. Open the workshop demo. Select **Instructor** to see the 30-student condition. With 29 students, losing the instructor also removes the society’s support and makes the students ineligible.
 2. Click **Add the 30th student**. The cycle now works. Click **Simulate all confirmations** to see a confirmed plan.
 3. Select **What if?** and remove the instructor. Watch the eligible counts collapse. **Exit simulation** restores the original agreement.
-4. Create a **New initiative** called Study circle. Set Tutor and Student to one each. Pledge as a tutor who requires one student.
+4. With Supabase configured, create a **New initiative** called Study circle. Set Tutor and Student to one each. Pledge as a tutor who requires one student.
 5. Copy the invite link into a private window on the same computer. Pledge as a student who requires one tutor. Wait up to three seconds for the first window to sync.
 6. Confirm separately in both windows. Withdraw in one to reopen the plan and invalidate previous approvals.
 
