@@ -1,3 +1,4 @@
+import {endpoint} from './config.js'
 import {solve} from './engine.js'
 const $ = s=>document.querySelector(s)
 const esc = value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -24,12 +25,18 @@ function notify(message){
   timer=setTimeout(()=>$('#notice').textContent='',3500)
 }
 async function api(path,data){
+  if(!endpoint)throw Error('Shared rooms are not connected yet.')
+  if(path!=='new' && !/^[a-f0-9-]{36}$/.test(path))throw Error('Invalid room link')
   const key='quorum-'+path
-  if(!localStorage[key])localStorage[key]=crypto.randomUUID()
-  const res=await fetch('/api/'+path,{method:data?'POST':'GET',
-    headers:{'Content-Type':'application/json','X-Room-Key':localStorage[key]},body:JSON.stringify(data)})
+  if(!localStorage.getItem(key))localStorage.setItem(key,crypto.randomUUID())
+  const res=await fetch(endpoint,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','X-Room-Key':localStorage.getItem(key)},
+    body:JSON.stringify({id:path,data}),
+    signal:AbortSignal.timeout(18000)
+  })
   const result=await res.json()
-  if(!res.ok)throw Error(result.error)
+  if(!res.ok)throw Error(result.error||'Cannot access this room. Try again.')
   return result
 }
 async function refresh(data){
@@ -37,7 +44,8 @@ async function refresh(data){
   busy=true
   try{
     const next=await api(id,data)
-    if(simulation)return; if(JSON.stringify(next)!==JSON.stringify(room)){room=next;render()}
+    if(simulation)return
+    if(JSON.stringify(next)!==JSON.stringify(room)){room=next;render()}
     $('#sync').textContent='Shared room · Syncing every 3s'
   }catch(e){
     if(!room)$('#app').textContent=e.message
@@ -65,6 +73,7 @@ $('#help').onclick=()=>modal('Nobody has to go first.',`
 <p>Choose a role and say what you need from the group. An arrow points to a role you depend on. Select a node to inspect the pledges.</p>
 <h3>Can we do this together?</h3><p>QUORUM starts with everyone and repeatedly removes pledges with unmet conditions. A loop can survive when all its members can act together.</p>
 <h3>Who gives the final yes?</h3><p>Each eligible participant confirms. Joining or withdrawing clears prior confirmations. The demo lets you play all parts. Shared rooms require separate browser profiles.</p>`)
+if(!endpoint)$('#create').hidden=true
 $('#create').onclick=()=>{
   const pair=()=>'<div class="pair"><input required name="role" maxlength="16" aria-label="Role" placeholder="Role name"><input required aria-label="Minimum" type="number" min="1" max="500" name="min" value="1"></div>'
   modal('New initiative',`<label>Title<input required maxlength="70" name="title" placeholder="Saturday study circle"></label>
@@ -180,5 +189,5 @@ function render(){
 if(demo){room=sample();render()}
 else{
   refresh()
-  setInterval(()=>{if(!dialog.open&&!document.hidden)refresh()},3000)
+  if(endpoint)setInterval(()=>{if(!dialog.open&&!document.hidden)refresh()},3000)
 }

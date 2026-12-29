@@ -1,0 +1,3 @@
+[functions.quorum-rooms]
+# The app uses a room-specific capability instead of Supabase Auth sessions.
+verify_jwt = false
