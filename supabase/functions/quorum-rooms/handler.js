@@ -21,14 +21,17 @@ export async function handle(req,store) {
       if(raw.length>8192) return result({error:'Request too large'},413)
     }
     const {id,data}=JSON.parse(raw)
+    async function device(roomId){
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(roomId+'|'+key))
+      return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+    }
     if(id==='new'){
       const plan=createRoom(data)
-      await store.create(plan)
+      await store.create({...plan,organizer:await device(plan.id)})
       return result(plan,201)
     }
     if(typeof id!=='string'||!uuid.test(id)) return result({error:'Invalid link'},400)
-    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id+'|'+key))
-    const owner=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+    const owner=await device(id)
     for(let attempt=0;attempt<3;attempt++){
       const row=await store.get(id)
       if(!row) return result({error:'Room not found'},404)
@@ -39,12 +42,13 @@ export async function handle(req,store) {
         if(!await store.save(plan,row.revision))continue
       }
       const pledges=plan.pledges.map(({owner:sender,...p})=>({...p,mine:sender===owner}))
-      return result({...plan,pledges})
+      const {organizer,...visible}=plan
+      return result({...visible,pledges,canRemove:organizer===owner})
     }
     return result({error:'Room busy. Please retry.'},409)
   }catch(e){
     if(e.message==='Storage unavailable')return result({error:e.message},503)
-    const safe=/^(Use distinct|The plan|Cannot join|Conditions unmet|No pledge)/.test(e.message)
+    const safe=/^(Use distinct|The plan|Cannot join|Conditions unmet|Organizer only|No pledge)/.test(e.message)
     return result({error:safe?e.message:'Check your inputs and try again.'},400)
   }
 }

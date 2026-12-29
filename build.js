@@ -1,6 +1,6 @@
 import { mkdirSync, copyFileSync } from 'node:fs'
 mkdirSync('dist', {recursive:true})
-for (const file of ['index.html','style.css','app.js']) {
+for (const file of ['index.html','style.css','app.js','sync.js']) {
   copyFileSync('public/'+file,'dist/'+file)
 }
 copyFileSync('supabase/functions/quorum-rooms/engine.js','dist/engine.js')

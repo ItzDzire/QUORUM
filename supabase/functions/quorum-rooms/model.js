@@ -18,7 +18,11 @@ export function change(room, data, owner) {
     mine.yes=true
     return
   }
-  if (data.action==='withdraw') {
+  if (data.action==='remove') {
+    check(owner && owner===room.organizer,'Organizer only')
+    check(room.pledges.some(p=>p.id===data.target),'No pledge found')
+    room.pledges=room.pledges.filter(p=>p.id!==data.target)
+  } else if (data.action==='withdraw') {
     check(mine,'No pledge found')
     room.pledges=room.pledges.filter(p=>p!==mine)
   } else {
@@ -29,7 +33,12 @@ export function change(room, data, owner) {
     room.pledges.push({id:crypto.randomUUID(),owner,name:label(data.name),role,needs})
   }
   room.version++
-  for (const p of room.pledges) p.yes=false
+  // People agree to their own minimums, not the names on the roster.
+  // Revoke a yes if the remaining roster can no longer support it.
+  if (data.action!=='join') {
+    const eligible=new Set(solve(room).ids)
+    for (const p of room.pledges) if (!eligible.has(p.id)) p.yes=false
+  }
 }
 
 export function createRoom(data) {

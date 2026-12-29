@@ -1,10 +1,11 @@
+import {serialize} from './sync.js'
 import {endpoint} from './config.js'
 import {solve} from './engine.js'
 const $ = s=>document.querySelector(s)
 const esc = value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const dialog=$('dialog')
 const demo=!location.hash.slice(1)
-let room, simulation, timer, busy=false
+let room, simulation, timer, saving=0
 const id=location.hash.slice(1)
 onhashchange=()=>location.reload()
 
@@ -28,20 +29,20 @@ async function api(path,data){
   if(!endpoint)throw Error('Shared rooms are not connected yet.')
   if(path!=='new' && !/^[a-f0-9-]{36}$/.test(path))throw Error('Invalid room link')
   const key='quorum-'+path
-  if(!localStorage.getItem(key))localStorage.setItem(key,crypto.randomUUID())
+  const deviceKey=path==='new'?crypto.randomUUID():(localStorage.getItem(key)||crypto.randomUUID())
+  if(path!=='new')localStorage.setItem(key,deviceKey)
   const res=await fetch(endpoint,{
     method:'POST',
-    headers:{'Content-Type':'application/json','X-Room-Key':localStorage.getItem(key)},
+    headers:{'Content-Type':'application/json','X-Room-Key':deviceKey},
     body:JSON.stringify({id:path,data}),
     signal:AbortSignal.timeout(18000)
   })
   const result=await res.json()
   if(!res.ok)throw Error(result.error||'Cannot access this room. Try again.')
+  if(path==='new')localStorage.setItem('quorum-'+result.id,deviceKey)
   return result
 }
-async function refresh(data){
-  if(busy || simulation){if(data)throw Error('Sync in progress. Try again.');return}
-  busy=true
+const sync=serialize(async data=>{
   try{
     const next=await api(id,data)
     if(simulation)return
@@ -51,7 +52,13 @@ async function refresh(data){
     if(!room)$('#app').textContent=e.message
     else $('#sync').textContent='Sync interrupted · Retrying'
     if(data)throw e
-  }finally{busy=false}
+  }
+})
+async function refresh(data){
+  if(simulation)return
+  if(data)saving++
+  try { await sync(data) }
+  finally { if(data)saving-- }
 }
 function modal(title,html,action,save){
   $('#fields').innerHTML='<h2>'+esc(title)+'</h2>'+html
@@ -72,7 +79,7 @@ $('#cancel').onclick=()=>dialog.close()
 $('#help').onclick=()=>modal('Nobody has to go first.',`
 <p>Choose a role and say what you need from the group. An arrow points to a role you depend on. Select a node to inspect the pledges.</p>
 <h3>Can we do this together?</h3><p>QUORUM starts with everyone and repeatedly removes pledges with unmet conditions. A loop can survive when all its members can act together.</p>
-<h3>Who gives the final yes?</h3><p>Each eligible participant confirms. Joining or withdrawing clears prior confirmations. The demo lets you play all parts. Shared rooms require separate browser profiles.</p>`)
+<h3>Who gives the final yes?</h3><p>Only people who confirm count towards the final plan. Their group must satisfy its own terms and every role minimum. An extra person can stay silent. Your approval stays valid unless your conditions become impossible. The room creator can remove a pledge.</p>`)
 if(!endpoint)$('#create').hidden=true
 $('#create').onclick=()=>{
   const pair=()=>'<div class="pair"><input required name="role" maxlength="16" aria-label="Role" placeholder="Role name"><input required aria-label="Minimum" type="number" min="1" max="500" name="min" value="1"></div>'
@@ -92,7 +99,7 @@ function join(){
   <label>My role<select name="role">${room.roles.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('')}</select></label>
   <p>I’ll join if these minimums are met, including myself. Zero means no condition.</p>
   ${room.roles.map(r=>`<div class="pair"><label>${esc(r.name)}</label><input aria-label="${esc(r.name).replaceAll('"','&quot;')}" type="number" name="need" min="0" max="500" required value="0"></div>`).join('')}
-  <p>Joining resets all confirmations. Your alias and terms are visible to everyone with this link.</p>`,'Pledge',f=>refresh({action:'join',version,name:f.get('alias'),role:+f.get('role'),needs:f.getAll('need').map(Number)}))
+  <p>Your approval depends on role counts. New volunteers can join without resetting it. Your alias and terms are visible to everyone with this link.</p>`,'Pledge',f=>refresh({action:'join',version,name:f.get('alias'),role:+f.get('role'),needs:f.getAll('need').map(Number)}))
 }
 function graph(roles,s){
   const positions=roles.map((_,i)=>{
@@ -129,27 +136,30 @@ function render(){
   const loop=roles.filter((_,i)=>s.cycle[i]).map(r=>esc(r.name))
   const button=(key,label,primary=false)=>`<button id="${key}" class="${primary?'primary':''}">${label}</button>`
   const action=simulation?'':demo?
-    (s.ready?(s.active?'':button('approve','Simulate all confirmations',true)):button('last','Add the 30th student →',true)):
+    (s.ready?(s.active?'':button('approve','Simulate all confirmations',true)+' '+button('silent','Try one silent extra student')):button('last','Add the 30th student →',true)):
     !me&&!s.active?button('join','Make a commitment',true):
     me&&s.ready&&s.ids.includes(me.id)&&!me.yes?button('confirm','Confirm my pledge',true):''
   const needs=p=>p.needs.flatMap((n,j)=>n?[n+' × '+esc(roles[j].name)]:[]).join(' + ')||'No conditions'
   const item=p=>`<div class="entry row"><div><strong>${esc(p.name)}${p.mine?' (you)':''}</strong> · ${esc(roles[p.role].name)}<p>${needs(p)}</p></div>
-    <small>${p.yes?'✓ Confirmed':s.ids.includes(p.id)?'Eligible':'Waiting'}</small></div>`
+    <small>${s.acceptedIds.includes(p.id)?'✓ Confirmed':p.yes?'Yes · awaiting others':s.ids.includes(p.id)?'Eligible':'Waiting'}</small>
+    ${plan.canRemove&&!simulation&&!p.mine?'<button data-remove="'+p.id+'">Remove</button>':''}</div>`
   $('#app').innerHTML=`
-    <div class="row"><b id="sync">${simulation?'Simulation · Changes are temporary':demo?'Interactive demo · Sample data':'Shared room · Syncing every 3s'}</b>
+    <div class="row"><b id="sync">${simulation?'Simulation · Changes are temporary':demo?(endpoint?'Interactive demo · Sample data':'Workshop demo · Shared rooms offline'):'Shared room · Syncing every 3s'}</b>
     <div>${simulation?button('exit','Exit simulation'):button('simulate','What if?')+' '+(demo?button('reset','↻ Reset'):button('invite','Copy invite link'))}</div></div>
     <h1>${esc(plan.title)}</h1>
-    <p>${demo?'Students want certificates. The society needs an instructor. The instructor needs 30 students.':'Each role needs its minimum number of eligible volunteers. All eligible volunteers must confirm.'}</p>
+    <p>${demo?'Students want certificates. The society needs an instructor. The instructor needs 30 students.':'The people who confirm must meet each role minimum and their own conditions together.'}</p>
     <div class="grid"><section class="map">
     <div class="row"><h2>Dependency map</h2><span class="badge">${loop.length?'Circular dependency':'No cycles'}</span></div>
     ${graph(roles,s)}
     <small>Arrows point to required roles. Select a role to see its terms.</small></section>
     <section class="panel"><b>Agreement status</b>
     <h2 class="${s.ready?'good':'wait'}">${s.active?'Plan confirmed':s.ready?'Ready to confirm':'Waiting for pledges'}</h2>
-    <p>${s.active?'All eligible participants agreed.':s.ready?'All role minimums can be met together.': 'Extra volunteers needed to include everyone'}</p>
-    ${gaps.length?'<strong class="wait">'+gaps.join(' · ')+'</strong>':''}
-    ${roles.map((r,i)=>`<div class="entry row"><strong>${esc(r.name)}</strong><div class="row">${simulation?`<button data-minus="${i}" aria-label="Remove one from role ${i+1}">−</button>`:''}<span>${s.eligible[i]} eligible / ${s.total[i]}</span>${simulation?`<button data-plus="${i}" aria-label="Add one to role ${i+1}">+</button>`:''}</div></div>`).join('')}
-    <p>${s.confirmed} confirmed · ${pledges.length} pledged</p>
+    <p>${s.active?'The confirmed group meets every requirement.':s.ready?'The pledges can work together. Only a group that meets its own conditions counts as confirmed.': 'Extra volunteers needed to include everyone'}</p>
+    ${!s.ready&&gaps.length?'<strong class="wait">'+gaps.join(' · ')+'</strong>':''}
+    ${roles.map((r,i)=>`<div class="entry row"><strong>${esc(r.name)}</strong><div class="row">${simulation?`<button data-minus="${i}" aria-label="Remove one from role ${i+1}">−</button>`:''}<span>${s.byRole[i]} confirmed · ${s.eligible[i]} eligible</span>${simulation?`<button data-plus="${i}" aria-label="Add one to role ${i+1}">+</button>`:''}</div></div>`).join('')}
+    <p aria-live="polite">${s.confirmed} confirmed · ${pledges.length} pledged</p>
+    ${s.active&&s.confirmed<pledges.length?'<p class="good">The plan can go ahead without the remaining pledges.</p>':''}
+    ${demo&&s.ready&&!s.active&&!simulation?'<small>Try adding a 31st student who never replies. The other 30 still meet the minimum.</small>':''}
     ${simulation?'<small>+ adds an unconditional pledge. − removes the latest pledge in that role.</small>':action}
     ${me&&!simulation?button('withdraw','Withdraw'):''}</section></div>
     <section><div class="row"><h2>Commitments</h2><span class="badge">${pledges.length} pledges</span></div>
@@ -161,15 +171,20 @@ function render(){
     const el=$('#'+key)
     if(el)el.onclick=async()=>{try{await fn()}catch(e){notify(e.message)}}
   }
-  on('simulate',()=>{simulation=structuredClone(room);render()})
+  on('simulate',()=>{if(saving)return notify('Saving your change…');simulation=structuredClone(room);render()})
   on('exit',()=>{simulation=null;render();if(!demo)refresh()})
   on('reset',()=>{room=sample();render()})
   on('last',()=>{room.pledges.push({...room.pledges[0],id:32,name:'Student 30'});render()})
   on('approve',()=>{pledges.forEach(p=>p.yes=true);render()})
+  on('silent',()=>{
+    pledges.forEach(p=>p.yes=true)
+    pledges.push({...pledges[0],id:33,name:'Student 31 (no reply)',yes:false})
+    render()
+  })
   on('join',join)
   on('invite',async()=>{try{await navigator.clipboard.writeText(location.href);notify('Invite link copied')}catch{prompt('Copy this room link',location.href)}})
-  on('confirm',()=>refresh({action:'confirm',version:room.version}))
-  on('withdraw',()=>{if(confirm('Withdraw your pledge? Everyone will need to confirm again.'))return refresh({action:'withdraw',version:room.version})})
+  on('confirm',()=>refresh({action:'confirm',version:plan.version}))
+  on('withdraw',()=>{if(window.confirm('Withdraw your pledge and recalculate the plan?'))return refresh({action:'withdraw',version:plan.version})})
   for(const node of document.querySelectorAll('.node')){
     const i=+node.dataset.index
     node.onclick=()=>modal(roles[i].name,`<p>Minimum ${roles[i].min} · ${s.eligible[i]} eligible</p>${s.cycle[i]?'<p>This role is in a dependency loop.</p>':''}`+pledges.filter(p=>p.role===i).map(item).join(''))
@@ -182,10 +197,20 @@ function render(){
       if(i<0)return
       pledges.splice(i,1)
     }
-    pledges.forEach(p=>p.yes=false)
+    const eligible=new Set(solve(plan).ids)
+    for(const p of pledges)if(!eligible.has(p.id))p.yes=false
     render()
   }
 }
+document.addEventListener('click',async e=>{
+  const target=e.target.closest('[data-remove]')?.dataset.remove
+  if(!target||simulation||!room.canRemove)return
+  const pledge=room.pledges.find(p=>p.id===target)
+  if(!pledge||!window.confirm('Remove the pledge from '+pledge.name+'?'))return
+  dialog.close()
+  try{await refresh({action:'remove',target,version:room.version})}
+  catch(err){notify(err.message)}
+})
 if(demo){room=sample();render()}
 else{
   refresh()

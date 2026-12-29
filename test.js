@@ -93,3 +93,91 @@ test('stale revision cannot silently overwrite another pledge',async()=>{
   assert.equal((await call(store,a,id,{action:'join',name:'A',needs:[0,0],role:0,version:0})).status,409)
   assert.equal(store.get(id).data.pledges.length,0)
 })
+
+import {serialize} from './public/sync.js'
+test('silent extra pledge cannot veto a working group or reset earlier approvals',()=>{
+  const {r,act}=setup()
+  act('confirm','a')
+  act('join','extra',1,[0,0])
+  act('confirm','b')
+  const state=solve(r)
+  assert.equal(state.active,true)
+  assert.equal(state.confirmed,2)
+  assert.equal(state.ids.length,3)
+  act('withdraw','extra')
+  assert.equal(solve(r).active,true)
+})
+test('a silent participant cannot supply a condition for a yes vote',()=>{
+  const {r,act}=setup()
+  act('join','extra',1,[0,0])
+  r.pledges[0].needs=[0,2]
+  act('confirm','a')
+  act('confirm','b')
+  assert.equal(solve(r).ready,true)
+  assert.equal(solve(r).active,false)
+  assert.deepEqual(solve(r).byRole,[0,0])
+  act('confirm','extra')
+  assert.equal(solve(r).active,true)
+})
+test('only the room creator may remove a pledge and the creator key is private',async()=>{
+  const store=memory(), host=crypto.randomUUID(), guest=crypto.randomUUID()
+  const initial=await (await call(store,host,'new',{title:'Crew',roles:[{name:'A',min:1},{name:'B',min:1}]})).json()
+  const {id}=initial
+  assert.equal(initial.organizer,undefined)
+  const plan=await (await call(store,guest,id,{action:'join',role:1,name:'G',version:0,needs:[0,0]})).json()
+  assert.equal(plan.organizer,undefined)
+  assert.equal(plan.canRemove,false)
+  const remove={action:'remove',target:plan.pledges[0].id,version:1}
+  assert.equal((await call(store,guest,id,remove)).ok,false)
+  const final=await (await call(store,host,id,remove)).json()
+  assert.equal(final.canRemove,true)
+  assert.equal(final.pledges.length,0)
+})
+test('confirm waits for slow poll, preserves reviewed version and runs once',async()=>{
+  const gate=Promise.withResolvers()
+  const events=[]
+  const run=serialize(async action=>{
+    events.push(action||'poll')
+    if(!action)await gate.promise
+  })
+  const read=run()
+  const write=run({action:'confirm',version:3})
+  await run()
+  assert.deepEqual(events,['poll'])
+  gate.resolve()
+  await Promise.all([read,write])
+  assert.deepEqual(events,['poll',{action:'confirm',version:3}])
+})
+test('a rejected poll cannot swallow a queued withdrawal',async()=>{
+  const run=serialize(async action=>{
+    if(!action)throw Error('offline')
+    return action
+  })
+  const poll=assert.rejects(run(),/offline/)
+  const write=run('withdraw')
+  await poll
+  assert.equal(await write,'withdraw')
+})
+test('compare eligibility and consent against exhaustive subset search',()=>{
+  // Three pledges, two roles, every combination of yes/no and 0..2
+  // required members of the opposite role. Includes unsupported cycles.
+  for(let code=0;code<216;code++){
+    const roles=[{min:1},{min:1}]
+    const pledges=[0,1,2].map(id=>{
+      const v=Math.floor(code/(6**id))%6
+      return {id,role:id%2,needs:id%2?[v%3,0]:[0,v%3],yes:v>=3}
+    })
+    const state=solve({roles,pledges})
+    for(const approved of [false,true]){
+      let best=[]
+      for(let mask=0;mask<8;mask++){
+        const subset=pledges.filter(p=>mask & (1<<p.id))
+        const counts=roles.map((_,i)=>subset.filter(p=>p.role===i).length)
+        if(subset.length>best.length && subset.every(p=>
+          (!approved||p.yes) && p.needs.every((n,i)=>counts[i]>=n)))best=subset
+      }
+      assert.deepEqual(approved?state.acceptedIds:state.ids,best.map(p=>p.id))
+      assert.equal(approved?state.active:state.ready,roles.every((_,i)=>best.some(p=>p.role===i)))
+    }
+  }
+})
