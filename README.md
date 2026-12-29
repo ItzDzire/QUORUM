@@ -1,5 +1,9 @@
 # QUORUM
 
+**[Open the live demo](https://quorum-campus.onrender.com/)** · No sign-in required. Try adding the 30th student, then simulate all confirmations.
+
+The free Render instance can take about a minute to wake up. Shared rooms on this demo are temporary. Render clears local SQLite data when the service sleeps, restarts or redeploys. Use sample data only.
+
 **Nobody has to go first.** A professor needs 30 students to run a workshop. Students want certificates. The society will issue them if a professor teaches. QUORUM checks whether everyone’s conditions could hold together, then collects a separate yes from each eligible participant.
 
 ## Run locally
