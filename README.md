@@ -1,6 +1,6 @@
 # QUORUM
 
-**[Open the official workshop demo](https://quorum-students.onrender.com/)** · No sign-in required. The static site runs the simulation in your browser. Live shared storage is pending. To test real commitments with multiple people, use the local instructions below.
+**[Open QUORUM](https://quorum-students.onrender.com/)** · No sign-in required. Try the workshop simulation in your browser or select **New initiative** to create a shared room saved in a dedicated Supabase project.
 
 Students want certificates. The society can issue them if an instructor teaches. The instructor needs 30 students. QUORUM finds out whether these promises can work together, then checks whether enough people actually said yes.
 
@@ -9,6 +9,15 @@ Students want certificates. The society can issue them if an instructor teaches.
 1. Select **Instructor** to inspect the 30-student requirement. With only 29 students, the instructor drops out, followed by the certificate team and students.
 2. Click **Add the 30th student**, then **Try one silent extra student**. The simulation adds a 31st student who never replies. The other 30 students and three providers form a valid group, so the plan goes ahead with 33 of 34 pledges.
 3. Click **What if?** and remove the instructor. See how the dependencies fail. **Exit simulation** restores the original plan. **Reset** starts over.
+
+## Try a live room with two participants
+
+1. Choose **New initiative** and name it Study circle. Set Tutor and Student to one person each. Select **Create room**.
+2. Select **Make a commitment**. Choose Tutor, require one Student, and pledge under a test alias.
+3. Select **Copy invite link** and open the link in a different browser profile or on a second device. Join as a Student who needs one Tutor.
+4. Confirm in both browsers. The room should show **Plan confirmed** within a few seconds. Reload to see the saved pledges. Withdraw one to see the room reopen.
+
+Anyone with the invite can see the room. Use sample data and avoid sensitive details. Keep using the original browser profile to manage your pledge.
 
 ## Test shared rooms locally
 
@@ -38,11 +47,11 @@ Stop the server with Ctrl+C. Restart from the same directory to reuse quorum-loc
 - [Request queue](public/sync.js) serializes writes behind polling. It skips redundant reads and retains the version reviewed by the user. A genuine roster conflict still requires another review.
 - The [shared handler](supabase/functions/quorum-rooms/handler.js) validates pledges and checks ownership. A database revision protects simultaneous updates, including confirmations. A separate roster version guards stale user decisions.
 - Rooms allow 2–6 required roles, up to 500 pledges and AND conditions on minimum counts. A pledge includes its owner in the count. No deadlines or automatic replacements.
-- Anyone with the invite can read aliases and terms. Use fictional data. Browser keys identify a device, not a verified person. Clearing site storage loses control of that device’s pledges and organizer privileges. Removal does not ban rejoining. Public use needs identity checks, rate limits and a retention policy.
+- Anyone with the invite can read aliases and terms. Use fictional data. Browser keys establish control of a pledge without verifying identity. Clearing site storage loses control of that device’s pledges and organizer privileges. Removal does not ban rejoining. Public use needs identity checks, rate limits and a retention policy.
 
 ## Deployment
 
-Render publishes the **static-supabase** branch using Node 24, build command `node --test && node build.js` and publish directory `dist`. Without SUPABASE_URL the static build is demo-only. The earlier Render web service has temporary storage and runs an older version. It is not the official demo.
+Render publishes the **static-supabase** branch using Node 24, build command `node --test && node build.js` and publish directory `dist`. Without SUPABASE_URL the static build is demo-only. The previous Render web service is suspended. Shared rooms use the quorum-rooms Edge Function and Postgres, so they survive frontend redeploys.
 
 To enable cloud rooms in a separate project, apply [the SQL migration](supabase/migrations/202612290001_quorum_rooms.sql), then deploy the Edge Function using the [Supabase CLI](https://supabase.com/docs/guides/functions/deploy).
 
